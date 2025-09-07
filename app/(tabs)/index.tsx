@@ -1,59 +1,86 @@
 import * as Location from "expo-location";
-import React, { useEffect, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
-import MapView, { Marker, Region } from "react-native-maps";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import MapView, { Region } from "react-native-maps";
 
 export default function App() {
-  const [region, setRegion] = useState<Region | null>(null);
+  // Correctly type the location state
+  const [location, setLocation] = useState<Location.LocationObjectCoords | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Correctly type the map ref
+  const mapRef = useRef<MapView | null>(null);
 
   useEffect(() => {
     (async () => {
-
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      let { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") {
-        Alert.alert("Permission denied", "Location access is required.");
+        console.log("Permission to access location was denied");
+        setLoading(false);
         return;
       }
 
-      // Get current location
-      const location = await Location.getCurrentPositionAsync({});
-      const { latitude, longitude } = location.coords;
-
-      setRegion({
-        latitude,
-        longitude,
-        latitudeDelta: 0.01,
-        longitudeDelta: 0.01,
+      let current = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
       });
+
+      setLocation(current.coords);
+      setLoading(false);
     })();
   }, []);
 
-  return (
-    <View style={styles.container}>
-      <MapView
-        style={styles.map}
-        showsUserLocation={true}
-        
-        region={region || undefined}
-      >
-        {region && (
-          <Marker
-            coordinate={{ latitude: region.latitude, longitude: region.longitude }}
-            title="You are here"
+  // Animate when location is set
+  useEffect(() => {
+    if (location && mapRef.current) {
+      const region: Region = {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      };
+      mapRef.current.animateToRegion(region, 1000);
+    }
+  }, [location]);
 
-          />
-        )}
-      </MapView>
-    </View>
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
+  if (!location) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="red" />
+      </View>
+    );
+  }
+
+  return (
+    <MapView
+      ref={mapRef}
+      style={styles.map}
+      initialRegion={{
+        latitude: location.latitude,
+        longitude: location.longitude,
+        latitudeDelta: 0.01,
+        longitudeDelta: 0.01,
+      }}
+      showsUserLocation
+      showsMyLocationButton
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  map: {
     flex: 1,
   },
-  map: {
-    width: "100%",
-    height: "100%",
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
   },
 });

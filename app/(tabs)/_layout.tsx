@@ -2,9 +2,9 @@ import { router, Tabs } from "expo-router";
 import {
   Activity,
   Camera,
-  Cloud,
+  Clipboard,
   Grid,
-  User,
+  User
 } from "lucide-react-native";
 import React from "react";
 import {
@@ -64,11 +64,11 @@ export default function TabLayout() {
       />
 
       <Tabs.Screen
-        name="wind"
+        name="report"
         options={{
-          title: "Wind",
+          title: "Report",
           tabBarIcon: ({ color, focused }) => (
-            <Cloud size={35} color={color} strokeWidth={focused ? 2.5 : 2} />
+            <Clipboard size={35} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
         }}
       />
