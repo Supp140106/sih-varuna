@@ -1,22 +1,23 @@
 import { AntDesign, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
 import { ResizeMode, Video } from 'expo-av';
 import * as FileSystem from 'expo-file-system';
 import * as Location from 'expo-location';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-    Alert,
-    Dimensions,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  Alert,
+  Dimensions,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from 'react-native';
 
 type MediaItem = {
@@ -26,7 +27,8 @@ type MediaItem = {
 
 export default function SendReportScreen() {
   const params = useLocalSearchParams();
-  const mediaKey = params.mediaKey as string || params.photosKey as string; // Support both old and new params
+  const router = useRouter();
+  const mediaKey = (params.mediaKey as string) || (params.photosKey as string);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [reportText, setReportText] = useState('');
@@ -34,8 +36,10 @@ export default function SendReportScreen() {
     latitude: number;
     longitude: number;
     address?: string;
+    accuracy?: number;
   } | null>(null);
   const [locationLoading, setLocationLoading] = useState(true);
+  const [isPosting, setIsPosting] = useState(false);
 
   useEffect(() => {
     const loadMedia = async () => {
@@ -51,10 +55,8 @@ export default function SendReportScreen() {
               return;
             }
 
-            // Handle backward compatibility with old photos format
             if (Array.isArray(parsed) && parsed.length > 0) {
               if (typeof parsed[0] === 'string') {
-                // Old format: array of strings (photo URIs)
                 parsed = (parsed as string[]).map(uri => ({ uri, type: 'photo' as const }));
               }
             }
@@ -90,9 +92,8 @@ export default function SendReportScreen() {
         }
 
         const currentLocation = await Location.getCurrentPositionAsync({});
-        const { latitude, longitude } = currentLocation.coords;
+        const { latitude, longitude, accuracy } = currentLocation.coords;
 
-        // Reverse geocoding to get address
         const reverseGeocode = await Location.reverseGeocodeAsync({
           latitude,
           longitude,
@@ -100,15 +101,11 @@ export default function SendReportScreen() {
 
         let address = 'Location retrieved';
         if (reverseGeocode.length > 0) {
-          const location = reverseGeocode[0];
-          address = `${location.street || ''} ${location.name || ''}, ${location.city || ''}, ${location.region || ''}`.trim();
+          const loc = reverseGeocode[0];
+          address = `${loc.street || ''} ${loc.name || ''}, ${loc.city || ''}, ${loc.region || ''}`.trim();
         }
 
-        setLocation({
-          latitude,
-          longitude,
-          address,
-        });
+        setLocation({ latitude, longitude, address, accuracy });
       } catch (error) {
         console.error('Error getting location:', error);
         Alert.alert('Error', 'Failed to get current location.');
@@ -126,34 +123,86 @@ export default function SendReportScreen() {
     );
   };
 
-  const handleSendReport = () => {
-    if (!reportText.trim()) {
-      Alert.alert('Missing Information', 'Please enter a report description.');
+  // Fixed post logic matching React.js version
+  const handleSendReport = async () => {
+    if (!reportText.trim() && mediaItems.length === 0) {
+      Alert.alert('Missing Information', 'Please enter a report description or add media.');
       return;
     }
 
-    if (mediaItems.length === 0) {
-      Alert.alert('Missing Media', 'Please add at least one photo or video to your report.');
-      return;
-    }
+    setIsPosting(true);
 
-    // Here you would typically send the report to your backend
-    const photoCount = mediaItems.filter(item => item.type === 'photo').length;
-    const videoCount = mediaItems.filter(item => item.type === 'video').length;
-    
-    Alert.alert(
-      'Report Submitted',
-      `Your report has been submitted successfully!\n\nAttached: ${photoCount} photo(s) and ${videoCount} video(s)`,
-      [
+    try {
+      const formData = new FormData();
+      formData.append("content", reportText);
+      
+      // Add location as string (matching React.js version)
+      if (location && location.address) {
+        formData.append("location", `${location.address}, ${location.latitude}, ${location.longitude}`);
+      }
+      
+      // Add coordinates if available (matching React.js version)
+      if (location) {
+        formData.append("coordinates", JSON.stringify({
+          lat: location.latitude,
+          lng: location.longitude,
+          accuracy: location.accuracy || null
+        }));
+      }
+
+      // Add media files (matching React.js version with forEach)
+      mediaItems.forEach((item) => {
+        formData.append("files", {
+          uri: item.uri,
+          type: item.type === "photo" ? "image/jpeg" : "video/mp4",
+          name: `file_${Date.now()}.${item.type === "photo" ? "jpg" : "mp4"}`,
+        } as any);
+      });
+
+      // Make API call with withCredentials equivalent for React Native
+      const response = await axios.post(
+        `${process.env.EXPO_PUBLIC_BACKEND_URL}/api/posts`,
+        formData,
         {
-          text: 'OK',
-          onPress: () => {
-            // Navigate back or clear form
-            setReportText('');
+          headers: {
+            "Content-Type": "multipart/form-data",
           },
-        },
-      ]
-    );
+          withCredentials: true, // This works in React Native with axios
+        }
+      );
+
+      console.log("✅ Success:", response.data);
+      Alert.alert(
+        "Success", 
+        "Your report has been submitted!",
+        [
+          {
+            text: "OK",
+            onPress: () => {
+              // Clear form and navigate back
+              setReportText("");
+              setMediaItems([]);
+              router.back();
+            }
+          }
+        ]
+      );
+      
+    } catch (err: any) {
+      console.error("Error posting:", err.response?.data || err.message);
+      
+      // More detailed error handling
+      let errorMessage = "Failed to send report.";
+      if (err.response?.data?.message) {
+        errorMessage = err.response.data.message;
+      } else if (err.message) {
+        errorMessage = err.message;
+      }
+      
+      Alert.alert("Error", errorMessage);
+    } finally {
+      setIsPosting(false);
+    }
   };
 
   const renderMediaItem = (item: MediaItem, index: number) => {
@@ -226,15 +275,6 @@ export default function SendReportScreen() {
         )}
       </View>
 
-      {/* Media Count Summary */}
-      {mediaItems.length > 0 && (
-        <View style={styles.mediaSummary}>
-          <Text style={styles.mediaSummaryText}>
-            {mediaItems.filter(item => item.type === 'photo').length} photo(s), {mediaItems.filter(item => item.type === 'video').length} video(s) attached
-          </Text>
-        </View>
-      )}
-
       {/* Location Section */}
       <View style={styles.locationSection}>
         <View style={styles.locationCard}>
@@ -252,6 +292,11 @@ export default function SendReportScreen() {
               <Text style={styles.coordinatesText}>
                 {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
               </Text>
+              {location.accuracy && (
+                <Text style={styles.coordinatesText}>
+                  Accuracy: ±{Math.round(location.accuracy)}m
+                </Text>
+              )}
             </>
           ) : (
             <Text style={styles.locationText}>Location not available</Text>
@@ -271,28 +316,29 @@ export default function SendReportScreen() {
             value={reportText}
             onChangeText={setReportText}
             textAlignVertical="top"
+            editable={!isPosting}
           />
         </View>
         
         <TouchableOpacity
           style={[
             styles.sendButton,
-            (!reportText.trim() || mediaItems.length === 0) && styles.sendButtonDisabled
+            (isPosting || (!reportText.trim() && mediaItems.length === 0)) && styles.sendButtonDisabled
           ]}
           onPress={handleSendReport}
           activeOpacity={0.8}
-          disabled={!reportText.trim() || mediaItems.length === 0}
+          disabled={isPosting || (!reportText.trim() && mediaItems.length === 0)}
         >
           <MaterialIcons 
             name="send" 
             size={24} 
-            color={(!reportText.trim() || mediaItems.length === 0) ? '#9CA3AF' : 'white'} 
+            color={(isPosting || (!reportText.trim() && mediaItems.length === 0)) ? '#9CA3AF' : 'white'} 
           />
           <Text style={[
             styles.sendButtonText,
-            (!reportText.trim() || mediaItems.length === 0) && styles.sendButtonTextDisabled
+            (isPosting || (!reportText.trim() && mediaItems.length === 0)) && styles.sendButtonTextDisabled
           ]}>
-            Send Report
+            {isPosting ? 'Sending...' : 'Send Report'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -301,8 +347,8 @@ export default function SendReportScreen() {
 }
 
 const { width } = Dimensions.get('window');
-const CARD_WIDTH = width * 0.6; // 60% of screen width
-const CARD_HEIGHT = width * 0.6; // square cards
+const CARD_WIDTH = width * 0.6;
+const CARD_HEIGHT = width * 0.6;
 
 const styles = StyleSheet.create({
   container: {
@@ -406,7 +452,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
     marginTop: 4,
-    fontFamily: 'monospace',
+    fontFamily: Platform.OS === 'ios' ? 'Courier New' : 'monospace',
   },
   inputSection: {
     paddingHorizontal: 16,
