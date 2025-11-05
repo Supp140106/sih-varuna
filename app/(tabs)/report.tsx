@@ -33,6 +33,7 @@ export type Post = {
   content: string;
   files: PostFile[];
   location: string;
+  severityPrediction: string; // NEW
   user: string | null;
   createdAt: string;
   updatedAt: string;
@@ -43,7 +44,6 @@ export type Post = {
 const parseLocation = (loc: string): string => {
   if (!loc) return '';
   const parts = loc.split(',').map((s: string) => s.trim());
-  // Bug fix: Check if parts[0] is not an empty string before attempting Number() conversion
   if (parts.length === 2 && parts[0] !== '' && !isNaN(Number(parts[0])) && !isNaN(Number(parts[1]))) {
     return `📍 ${Number(parts[0]).toFixed(4)}, ${Number(parts[1]).toFixed(4)}`;
   }
@@ -57,7 +57,7 @@ interface PostCardProps {
 }
 
 const PostCard: React.FC<PostCardProps> = React.memo(({ item, onPressImage }) => {
-  const { content, files, location, createdAt } = item;
+  const { content, files, location, createdAt, severityPrediction } = item;
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(Math.floor(Math.random() * 50)); // Mock data
 
@@ -128,6 +128,14 @@ const PostCard: React.FC<PostCardProps> = React.memo(({ item, onPressImage }) =>
           </View>
         )}
 
+        {severityPrediction !== "non_disaster" && (
+          <View style={styles.severityContainer}>
+            <Text style={styles.severityText}>
+              🚨 Severity: {severityPrediction.replace("_", " ")}
+            </Text>
+          </View>
+        )}
+
         <View style={styles.cardFooter}>
           <TouchableOpacity 
             style={[styles.footerButton, liked && styles.likedButton]} 
@@ -172,9 +180,14 @@ export default function Wind() {
       const res = await fetch(API_URL);
       if (!res.ok) throw new Error('Network response not ok');
       const json: Post[] = await res.json();
+
+      // Sort: disasters first, then time
       json.sort((a: Post, b: Post) => {
+        if (a.severityPrediction === "non_disaster" && b.severityPrediction !== "non_disaster") return 1;
+        if (a.severityPrediction !== "non_disaster" && b.severityPrediction === "non_disaster") return -1;
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
+
       setPosts(json);
     } catch (e: unknown) {
       if (e instanceof Error) {
@@ -253,8 +266,7 @@ export default function Wind() {
     );
   }
 
-  return (<>
-    
+  return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#f8f9fa" />
       <FlatList<Post>
@@ -299,7 +311,7 @@ export default function Wind() {
           </View>
         )}
       />
-    </View></>
+    </View>
   );
 }
 
@@ -430,6 +442,19 @@ const styles = StyleSheet.create({
     fontSize: 13, 
     color: '#5d6d7e',
     fontWeight: '500',
+  },
+  severityContainer: {
+    backgroundColor: '#fdecea',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+    marginBottom: 12,
+  },
+  severityText: {
+    fontSize: 13,
+    color: '#e74c3c',
+    fontWeight: '600',
   },
   cardFooter: {
     flexDirection: 'row',

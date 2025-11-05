@@ -56,7 +56,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Profile",
+          title: "Map",
           tabBarIcon: ({ color, focused }) => (
             <User size={35} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
@@ -130,7 +130,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="earthquake"
         options={{
-          title: "Earthquake",
+          title: "Alerts",
           tabBarIcon: ({ color, focused }) => (
             <Activity size={35} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
@@ -140,7 +140,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="more"
         options={{
-          title: "More",
+          title: "Profile",
           tabBarIcon: ({ color, focused }) => (
             <Grid size={35} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
